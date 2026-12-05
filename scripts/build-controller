@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+plugin_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+target_dir="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-quickdrop/target}"
+local_bin="${HOME}/.local/bin/quickdrop-controller-bin"
+
+CARGO_TARGET_DIR="$target_dir" cargo build \
+  --release \
+  --manifest-path "$plugin_root/controller/Cargo.toml"
+
+install -D -m 0755 \
+  "$target_dir/release/quickdrop-controller" \
+  "$local_bin"
+
+printf 'Built and installed %s\n' "$local_bin"

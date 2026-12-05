@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+plugin_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cache_bin="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-quickdrop/target/release/quickdrop-controller"
+local_bin="${HOME}/.local/bin/quickdrop-controller-bin"
+
+if [[ -x "$local_bin" ]]; then
+  exec "$local_bin" "$@"
+fi
+
+if [[ -x "$cache_bin" ]]; then
+  exec "$cache_bin" "$@"
+fi
+
+if [[ -x "$plugin_root/dist/quickdrop-controller" ]]; then
+  exec "$plugin_root/dist/quickdrop-controller" "$@"
+fi
+
+printf '{"ok":false,"error":{"code":"missing_binary","message":"quickdrop-controller binary not built; run scripts/build-controller"}}\n'
+exit 1

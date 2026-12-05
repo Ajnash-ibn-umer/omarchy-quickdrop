@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "ajn-ash.quickdrop",
+  "name": "QuickDrop",
+  "version": "1.0.0",
+  "author": "ajn-ash",
+  "license": "MIT",
+  "description": "Share files seamlessly with nearby Android (Quick Share) and Apple (AirDrop) devices from one bar panel.",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "service/QuickDropService.qml",
+    "barWidget": "widget/QuickDropBar.qml"
+  },
+  "barWidget": {
+    "displayName": "QuickDrop",
+    "description": "Unified Quick Share (Android) and AirDrop (iOS/macOS) file sharing panel.",
+    "category": "Files",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
