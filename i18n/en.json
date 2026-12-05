@@ -40,5 +40,7 @@
     "other": "%1 files"
   },
   "incoming.clipboard": "Wants to share text",
+  "payload.from_flea": "FLEA",
+  "status.from_flea": "Selected from Flea — choose a nearby device",
   "footer.destination": "Incoming files save to %1"
 }

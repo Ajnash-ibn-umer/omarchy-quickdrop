@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Flea Protocol v1 bridge for QuickDrop (Quick Share + AirDrop)."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+MAX_LINE_BYTES = 65536
+MAX_TARGETS = 256
+MAX_PATHS = 512
+MAX_FIELD_LEN = 512
+SEND_POLL_TIMEOUT_SEC = 24.0
+SEND_POLL_INTERVAL_SEC = 0.35
+MAX_PROGRESS_EVENTS = 60
+
+
+def socket_path():
+    """Return the QuickDrop daemon Unix domain socket path."""
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+    if runtime_dir:
+        return os.path.join(runtime_dir, "omarchy-quickdrop.sock")
+    home = os.path.expanduser("~")
+    return os.path.join(home, ".local", "state", "omarchy-quickdrop.sock")
+
+
+def clean_text(raw, fallback="", limit=MAX_FIELD_LEN):
+    """Strip NUL/control characters and clamp to Flea field limits."""
+    text = "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in str(raw or ""))
+    collapsed = " ".join(text.split())
+    if not collapsed:
+        return fallback[:limit]
+    return collapsed[:limit]
+
+
+def clamp_settings(raw):
+    """Normalize plugin settings from hello/settings messages."""
+    cfg = raw if isinstance(raw, dict) else {}
+    protocol = str(cfg.get("protocol", "all"))
+    if protocol not in ("all", "quickshare", "airdrop"):
+        protocol = "all"
+    try:
+        scan_wait = int(cfg.get("scanWaitSec", 2))
+    except (TypeError, ValueError):
+        scan_wait = 2
+    scan_wait = max(0, min(8, scan_wait))
+    return {
+        "protocol": protocol,
+        "scanWaitSec": scan_wait,
+        "openPanelOnSend": bool(cfg.get("openPanelOnSend", False)),
+    }
+
+
+def rpc_call(request, timeout=3.0, sock_override=None):
+    """Send one JSON-RPC request to the QuickDrop daemon over Unix socket."""
+    path = sock_override or socket_path()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(path)
+            payload = (json.dumps(request) + "\n").encode("utf-8")
+            sock.sendall(payload)
+            return read_socket_json(sock)
+    except OSError as exc:
+        return {"ok": False, "error": {"code": "offline", "message": str(exc)}}
+
+
+def read_socket_json(sock):
+    """Read a newline-delimited JSON response from a connected Unix socket."""
+    chunks = []
+    while True:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        if b"\n" in chunk:
+            break
+    raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
+    if not raw:
+        return {"ok": False, "error": {"code": "empty", "message": "Empty daemon reply"}}
+    try:
+        return json.loads(raw.splitlines()[0])
+    except json.JSONDecodeError as exc:
+        return {"ok": False, "error": {"code": "bad_json", "message": str(exc)}}
+
+
+def fetch_devices(protocol_filter, sock_override=None):
+    """Fetch online QuickDrop devices matching `protocol_filter`, or None if offline."""
+    resp = rpc_call({"cmd": "snapshot"}, timeout=2.5, sock_override=sock_override)
+    if not resp.get("ok"):
+        return None
+    result = resp.get("result") or {}
+    devices = result.get("devices")
+    if not isinstance(devices, list):
+        return []
+    return [d for d in devices if device_matches(d, protocol_filter)]
+
+
+def device_matches(device, protocol_filter):
+    """Return True if a device entry is online and matches the active filter."""
+    if not isinstance(device, dict) or device.get("online") is not True:
+        return False
+    proto = str(device.get("protocol", ""))
+    return protocol_filter == "all" or proto == protocol_filter
+
+
+def format_target(device):
+    """Convert a QuickDrop device dict into a Flea send-target row."""
+    dev_id = clean_text(device.get("id", ""), limit=MAX_FIELD_LEN)
+    name = clean_text(device.get("name", "Device"), fallback="Device", limit=240)
+    proto = "AirDrop" if str(device.get("protocol", "")) == "airdrop" else "Quick Share"
+    transport = clean_text(device.get("transport", ""), limit=48)
+    suffix = f"{proto} ({transport})" if transport else proto
+    label = clean_text(f"{name} · {suffix}", fallback=name, limit=MAX_FIELD_LEN)
+    return {"id": dev_id, "label": label, "state": "ready"}
+
+
+def handle_targets(settings, sock_override=None):
+    """Handle Flea `targets` op, scanning briefly when no cached peers exist."""
+    proto = settings["protocol"]
+    devices = fetch_devices(proto, sock_override=sock_override)
+    if devices is None:
+        return {
+            "op": "targets",
+            "targets": [{
+                "id": "quickdrop-offline",
+                "label": "Start QuickDrop bar plugin to discover devices",
+                "state": "offline",
+            }],
+        }
+    if not devices and settings["scanWaitSec"] > 0:
+        devices = poll_scan_devices(proto, settings["scanWaitSec"], sock_override)
+    rows = deduplicate_targets(devices)
+    if not rows:
+        rows = [{
+            "id": "quickdrop-empty",
+            "label": "No nearby devices — use Share with QuickDrop…",
+            "state": "offline",
+        }]
+    return {"op": "targets", "targets": rows[:MAX_TARGETS]}
+
+
+def poll_scan_devices(proto, wait_sec, sock_override=None):
+    """Trigger a QuickDrop scan and poll briefly until devices appear or deadline expires."""
+    rpc_call({"cmd": "scan"}, timeout=2.0, sock_override=sock_override)
+    deadline = time.monotonic() + wait_sec
+    while time.monotonic() < deadline:
+        time.sleep(0.4)
+        devices = fetch_devices(proto, sock_override=sock_override)
+        if devices:
+            return devices
+    return []
+
+
+def deduplicate_targets(devices):
+    """Build unique, sanitized Flea target entries from QuickDrop device objects."""
+    rows = []
+    seen = set()
+    for dev in devices:
+        row = format_target(dev)
+        if not row["id"] or row["id"] in seen:
+            continue
+        seen.add(row["id"])
+        rows.append(row)
+    return rows
+
+
+def validate_paths(raw_paths):
+    """Validate selected absolute file/folder paths against Flea bounds."""
+    if not isinstance(raw_paths, list) or not raw_paths or len(raw_paths) > MAX_PATHS:
+        return None
+    cleaned = []
+    for p in raw_paths:
+        if not isinstance(p, str) or not os.path.isabs(p) or "\x00" in p:
+            return None
+        cleaned.append(p)
+    return cleaned
+
+
+def summon_quickdrop_panel(action="open", extra_args=None, wait=False):
+    """Ask the running Omarchy shell to summon/drive QuickDrop safely via argv."""
+    cmd = ["omarchy-shell", "-q", "ajn-ash.quickdrop", action]
+    if extra_args:
+        cmd.extend(extra_args)
+    try:
+        if wait:
+            res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4.0)
+            return res.returncode == 0
+        subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def emit(message):
+    """Write one compact UTF-8 JSON line to stdout and flush immediately."""
+    print(json.dumps(message, ensure_ascii=False), flush=True)
+
+
+def handle_send(msg, settings, sock_override=None):
+    """Handle Flea `send` op by sending files to a QuickDrop target and streaming progress."""
+    target = str(msg.get("target", ""))
+    if not (target.startswith("qs:") or target.startswith("ad:")):
+        return {"op": "error", "message": "Choose a ready QuickDrop device."}
+    paths = validate_paths(msg.get("paths"))
+    if paths is None:
+        return {"op": "error", "message": "Expected 1 to 512 absolute paths."}
+
+    resp = rpc_call({"cmd": "send", "device": target, "paths": paths}, timeout=4.0, sock_override=sock_override)
+    if not resp.get("ok"):
+        err_msg = (resp.get("error") or {}).get("message", "Could not start QuickDrop transfer.")
+        return {"op": "error", "message": clean_text(err_msg, fallback="Transfer failed.")}
+
+    transfer_id = str((resp.get("result") or {}).get("transferId", ""))
+    if settings["openPanelOnSend"]:
+        summon_quickdrop_panel("open", wait=False)
+
+    emit({"op": "progress", "done": 0, "total": len(paths), "message": "Connecting…"})
+    return track_send_progress(transfer_id, len(paths), sock_override=sock_override)
+
+
+def track_send_progress(transfer_id, item_count, sock_override=None):
+    """Poll QuickDrop daemon transfer state and emit bounded Flea progress updates."""
+    deadline = time.monotonic() + SEND_POLL_TIMEOUT_SEC
+    emitted = 1
+    last_state = ""
+    while time.monotonic() < deadline:
+        time.sleep(SEND_POLL_INTERVAL_SEC)
+        tx = find_transfer(transfer_id, sock_override=sock_override)
+        if tx is None:
+            continue
+        outcome = evaluate_transfer_outcome(tx)
+        if outcome is not None:
+            return outcome
+        emitted, last_state = maybe_emit_progress(tx, item_count, emitted, last_state)
+
+    summon_quickdrop_panel("open", wait=False)
+    return {"op": "done", "message": "Transfer continuing in QuickDrop panel."}
+
+
+def find_transfer(transfer_id, sock_override=None):
+    """Look up a transfer record by ID in the QuickDrop daemon snapshot."""
+    resp = rpc_call({"cmd": "snapshot"}, timeout=2.0, sock_override=sock_override)
+    if not resp.get("ok"):
+        return None
+    transfers = (resp.get("result") or {}).get("transfers") or []
+    for tx in transfers:
+        if isinstance(tx, dict) and str(tx.get("id", "")) == transfer_id:
+            return tx
+    return None
+
+
+def evaluate_transfer_outcome(tx):
+    """Return a terminal Flea `done` or `error` dict when transfer finishes, else None."""
+    state = str(tx.get("state", ""))
+    peer = clean_text(tx.get("peerName", "device"), fallback="device", limit=120)
+    title = clean_text(tx.get("title", "files"), fallback="files", limit=160)
+    if state == "completed":
+        return {"op": "done", "message": clean_text(f"Sent {title} to {peer}.")}
+    if state == "declined":
+        return {"op": "error", "message": clean_text(f"{peer} declined the transfer.")}
+    if state == "cancelled":
+        return {"op": "error", "message": "Transfer cancelled."}
+    if state == "failed":
+        err = clean_text(tx.get("error") or "Transfer failed.", fallback="Transfer failed.")
+        return {"op": "error", "message": err}
+    return None
+
+
+def maybe_emit_progress(tx, item_count, emitted, last_state):
+    """Emit at most `MAX_PROGRESS_EVENTS` progress updates while transfer runs."""
+    if emitted >= MAX_PROGRESS_EVENTS:
+        return emitted, last_state
+    state = str(tx.get("state", ""))
+    total = int(tx.get("totalBytes") or 0)
+    sent = int(tx.get("transferredBytes") or 0)
+    pin = clean_text(tx.get("pinCode", ""), limit=16)
+    done_units = min(item_count, max(0, (sent * item_count) // total)) if total > 0 else 0
+    if state == "waiting" and pin:
+        msg = f"Waiting for acceptance (PIN {pin})…"
+    elif state == "transferring" and total > 0:
+        pct = min(100, (sent * 100) // total)
+        msg = f"Sending… {pct}%"
+    elif state == last_state:
+        return emitted, last_state
+    else:
+        msg = "Connecting…"
+    emit({"op": "progress", "done": done_units, "total": item_count, "message": clean_text(msg)})
+    return emitted + 1, state
+
+
+def handle_run(msg):
+    """Handle Flea `run` op for `open-quickdrop` menu action."""
+    if msg.get("action") != "open-quickdrop":
+        return {"op": "error", "message": "Unknown QuickDrop action."}
+    paths = validate_paths(msg.get("paths"))
+    if paths is None:
+        return {"op": "error", "message": "Expected 1 to 512 absolute paths."}
+    if not summon_quickdrop_panel("stagePaths", [json.dumps(paths)], wait=True):
+        return {"op": "error", "message": "QuickDrop panel is unavailable. Is Omarchy shell running?"}
+    return {"op": "done", "message": "Opened selection in QuickDrop."}
+
+
+def dispatch_request(request, settings, sock_override=None):
+    """Route a single Flea protocol message and return `(reply_or_none, updated_settings, should_exit)`."""
+    op = request.get("op")
+    if op == "cancel":
+        return None, settings, True
+    if op == "hello":
+        return {"op": "ready", "protocolVersion": 1}, clamp_settings(request.get("settings")), False
+    if op == "settings":
+        return {"op": "done"}, clamp_settings(request.get("settings")), False
+    if op == "targets":
+        return handle_targets(settings, sock_override=sock_override), settings, False
+    if op == "send":
+        return handle_send(request, settings, sock_override=sock_override), settings, False
+    if op == "run":
+        return handle_run(request), settings, False
+    return {"op": "error", "message": "Unsupported operation."}, settings, False
+
+
+def main():
+    """Read newline-delimited JSON requests from stdin until EOF or cancel."""
+    settings = clamp_settings({})
+    for raw in iter(lambda: sys.stdin.buffer.readline(MAX_LINE_BYTES + 2), b""):
+        if len(raw) > MAX_LINE_BYTES:
+            break
+        try:
+            req = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            emit({"op": "error", "message": "Invalid JSON request."})
+            continue
+        reply, settings, should_exit = dispatch_request(req, settings)
+        if reply is not None:
+            emit(reply)
+        if should_exit:
+            break
+
+
+if __name__ == "__main__":
+    main()

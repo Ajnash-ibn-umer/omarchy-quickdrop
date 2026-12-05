@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "ajn-ash.quickdrop",
+  "name": "QuickDrop",
+  "version": "1.0.0",
+  "author": "ajn-ash",
+  "license": "MIT",
+  "description": "Share selected files over Quick Share (Android) and AirDrop (iOS/macOS) with QuickDrop.",
+  "mark": "mark.svg",
+  "kinds": [
+    "send-target",
+    "menu-action"
+  ],
+  "sendTargets": {
+    "label": "QuickDrop",
+    "glyph": "network",
+    "refreshSec": 5
+  },
+  "menuActions": [
+    {
+      "id": "open-quickdrop",
+      "label": "Share with QuickDrop…",
+      "glyph": "network",
+      "menus": [
+        "file"
+      ],
+      "when": {
+        "minItems": 1,
+        "maxItems": 512,
+        "folders": true
+      }
+    }
+  ],
+  "access": [
+    "selection",
+    "network",
+    "exec:omarchy-shell"
+  ],
+  "entryPoints": {
+    "run": "bin/quickdrop-flea"
+  },
+  "schema": [
+    {
+      "key": "protocol",
+      "label": "Protocols",
+      "type": "choice",
+      "options": [
+        {
+          "value": "all",
+          "label": "Quick Share & AirDrop"
+        },
+        {
+          "value": "quickshare",
+          "label": "Quick Share only"
+        },
+        {
+          "value": "airdrop",
+          "label": "AirDrop only"
+        }
+      ],
+      "defaultValue": "all",
+      "hint": "Which nearby devices appear in the QuickDrop send menu."
+    },
+    {
+      "key": "scanWaitSec",
+      "label": "Quick scan wait",
+      "type": "integer",
+      "min": 0,
+      "max": 8,
+      "step": 1,
+      "defaultValue": 2,
+      "unit": "s",
+      "hint": "How long to wait for discovery when no devices are cached yet."
+    },
+    {
+      "key": "openPanelOnSend",
+      "label": "Open QuickDrop panel on send",
+      "type": "boolean",
+      "defaultValue": false,
+      "hint": "Summon the QuickDrop bar panel to view PINs and detailed progress."
+    }
+  ]
+}

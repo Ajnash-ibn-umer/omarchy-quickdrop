@@ -127,6 +127,13 @@ Panel {
     function hide(): void { root.close() }
     function toggle(): void { root.toggle() }
     function scan(): string { if (root.quickdrop) root.quickdrop.scan(); return "ok" }
+    function clearPayload(): void { if (root.quickdrop) root.quickdrop.clearPayload() }
+    function stagePaths(pathsJson: string): string {
+      if (!root.quickdrop) return "error"
+      let ok = root.quickdrop.stagePathsJson(pathsJson)
+      if (ok) root.open()
+      return ok ? "ok" : "error"
+    }
   }
 
   BarIconButton {
@@ -514,6 +521,26 @@ Panel {
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body
                   textFormat: Text.PlainText
+                }
+
+                BorderSurface {
+                  visible: !!(root.quickdrop && root.quickdrop.payloadSource === "flea")
+                  implicitWidth: fleaBadgeText.implicitWidth + Style.space(10)
+                  implicitHeight: Style.space(18)
+                  radius: Style.cornerRadius
+                  color: Style.selectedFillFor(root.foreground, Commons.Color.accent)
+                  borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
+
+                  Text {
+                    id: fleaBadgeText
+                    anchors.centerIn: parent
+                    text: strings.t("payload.from_flea")
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    font.bold: true
+                    textFormat: Text.PlainText
+                  }
                 }
 
                 Text {

@@ -23,6 +23,7 @@ Item {
 
   property var selectedPaths: []
   property string payloadLabel: ""
+  property string payloadSource: ""
   property string pendingTargetDeviceId: ""
 
   readonly property bool choosing: chooserProcess.running
@@ -337,6 +338,7 @@ Item {
     }
 
     selectedPaths = paths
+    payloadSource = ""
     payloadLabel = _chooserMode === "folder"
       ? "Folder: " + baseName(paths[0])
       : (paths.length === 1 ? baseName(paths[0]) : paths.length + " files selected")
@@ -354,6 +356,32 @@ Item {
   function clearPayload() {
     selectedPaths = []
     payloadLabel = ""
+    payloadSource = ""
+  }
+
+  function sanitizeStagedPath(raw) {
+    if (typeof raw !== "string") return ""
+    let cleaned = raw.replace(/[\u0000-\u001f\u007f]/g, "")
+    if (cleaned.length === 0 || cleaned.charAt(0) !== "/") return ""
+    return cleaned
+  }
+
+  function stagePathsJson(pathsJson) {
+    let parsed = parseJsonSafe(String(pathsJson || ""))
+    if (!(parsed instanceof Array)) return false
+    let valid = []
+    for (let i = 0; i < parsed.length && valid.length < 512; i++) {
+      let item = sanitizeStagedPath(parsed[i])
+      if (item !== "") valid.push(item)
+    }
+    if (valid.length === 0) return false
+    selectedPaths = valid
+    payloadSource = "flea"
+    payloadLabel = valid.length === 1 ? baseName(valid[0]) : valid.length + " items selected"
+    actionStatus = "Selected from Flea — choose a nearby device"
+    actionStatusTimer.restart()
+    scan()
+    return true
   }
 
   function sendToDevice(deviceId) {

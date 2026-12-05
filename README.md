@@ -94,6 +94,30 @@ omarchy-shell -q shell summon ajn-ash.quickdrop
 omarchy-shell -q shell call ajn-ash.quickdrop scan
 ```
 
+## Flea File Manager Integration
+
+QuickDrop bundles a native **[Flea](https://github.com/thisisgm/flea)** plugin (`flea-plugin/`, Protocol v1) providing both a **Send to -> QuickDrop** target list and a **Share with QuickDrop…** file menu action.
+
+### Install & Enable in Flea
+
+```bash
+flea plugin validate ~/.config/omarchy/plugins/ajn-ash.quickdrop/flea-plugin
+flea plugin add ~/.config/omarchy/plugins/ajn-ash.quickdrop/flea-plugin
+flea plugin enable ajn-ash.quickdrop
+```
+
+### Flea Workflows
+
+- **Direct Send (`send-target`):** Right-click selected files/folders in Flea, expand **QuickDrop**, and click any nearby Quick Share or AirDrop device to send directly with live progress in Flea.
+- **Interactive Panel (`menu-action`):** Right-click selected files/folders and click **Share with QuickDrop…** to stage the selection (`FLEA` badge in the QuickDrop panel), scan both protocols, and choose a device.
+- **Optional Keyboard Shortcut (`~/.config/flea/keys.toml`):**
+
+  ```toml
+  [[ctrlshift]]
+  key = "Q"
+  action = "ajn-ash.quickdrop:open-quickdrop"
+  ```
+
 ## Runtime Data & Security
 
 - **Control socket:** `$XDG_RUNTIME_DIR/omarchy-quickdrop.sock` (permissions `0600`)
