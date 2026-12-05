@@ -32,15 +32,15 @@ Item {
   readonly property int onlineDeviceCount: {
     var count = 0
     if (!(devices instanceof Array)) return 0
-    for (var i = 0; i < devices.length; i++) {
+    for (let i = 0; i < devices.length; i++) {
       if (devices[i] && devices[i].online === true) count++
     }
     return count
   }
   readonly property bool hasActiveTransfer: {
     if (!(transfers instanceof Array)) return false
-    for (var i = 0; i < transfers.length; i++) {
-      var tState = String(transfers[i] && transfers[i].state || "")
+    for (let i = 0; i < transfers.length; i++) {
+      let tState = String(transfers[i] && transfers[i].state || "")
       if (tState === "preparing" || tState === "waiting" || tState === "transferring") return true
     }
     return false
@@ -255,7 +255,7 @@ Item {
     var id = String(request.id || "")
     if (id === "" || _notifiedRequests[id]) return
     var next = ({})
-    for (var key in _notifiedRequests) next[key] = _notifiedRequests[key]
+    for (let key in _notifiedRequests) next[key] = _notifiedRequests[key]
     next[id] = true
     _notifiedRequests = next
 
@@ -328,7 +328,7 @@ Item {
     }
     var lines = String(_chooserOutput || chooserStdout.text || "").replace(/\r/g, "").split("\n")
     var paths = []
-    for (var i = 0; i < lines.length; i++) {
+    for (let i = 0; i < lines.length; i++) {
       if (lines[i].length > 0) paths.push(lines[i])
     }
     if (paths.length === 0) {
@@ -342,7 +342,7 @@ Item {
       : (paths.length === 1 ? baseName(paths[0]) : paths.length + " files selected")
 
     if (pendingTargetDeviceId !== "") {
-      var target = pendingTargetDeviceId
+      let target = pendingTargetDeviceId
       pendingTargetDeviceId = ""
       sendToDevice(target)
     } else {
@@ -360,7 +360,7 @@ Item {
     var target = String(deviceId || "")
     if (target === "" || selectedPaths.length === 0) return
     var args = ["send", "--device", target]
-    for (var i = 0; i < selectedPaths.length; i++) {
+    for (let i = 0; i < selectedPaths.length; i++) {
       args.push("--path", String(selectedPaths[i]))
     }
     queueRpc("send", args, "Connecting to device...", true)

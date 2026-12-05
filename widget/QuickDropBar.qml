@@ -23,7 +23,7 @@ Panel {
   readonly property color barIconColor: quickdrop && quickdrop.incoming
     ? urgent
     : (quickdrop && quickdrop.ready ? barForeground : Qt.darker(barForeground, 1.65))
-  readonly property string fontFamily: bar && bar.fontFamily !== undefined ? bar.fontFamily : Style.font.family
+  readonly property string fontFamily: bar && bar.fontFamily ? bar.fontFamily : Style.font.family
   readonly property bool payloadReady: !!(quickdrop && quickdrop.selectedPaths && quickdrop.selectedPaths.length > 0)
 
   property string protocolFilter: "all"
@@ -31,8 +31,8 @@ Panel {
   readonly property var nearbyDevices: {
     var list = []
     if (!quickdrop || !(quickdrop.devices instanceof Array)) return list
-    for (var i = 0; i < quickdrop.devices.length; i++) {
-      var dev = quickdrop.devices[i]
+    for (let i = 0; i < quickdrop.devices.length; i++) {
+      let dev = quickdrop.devices[i]
       if (!dev || dev.online !== true) continue
       if (protocolFilter === "all" || String(dev.protocol || "") === protocolFilter) {
         list.push(dev)
@@ -119,7 +119,7 @@ Panel {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
-  IpcHandler {
+  ShellIpc {
     target: root.ipcTarget
     function open(): void { root.open() }
     function close(): void { root.close() }
@@ -215,8 +215,8 @@ Panel {
                 width: Style.space(52)
                 height: Style.space(52)
                 radius: Style.cornerRadius
-                color: Style.selectedFillFor(root.foreground, Color.accent)
-                borderSpec: Border.controlSpec("normal", root.foreground, Color.accent)
+                color: Style.selectedFillFor(root.foreground, Commons.Color.accent)
+                borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
 
                 Text {
                   anchors.centerIn: parent
@@ -293,7 +293,7 @@ Panel {
             visible: !!(root.quickdrop && root.quickdrop.protocols.airdropWarning)
             width: parent.width
             implicitHeight: warnRow.implicitHeight + Style.space(12)
-            color: Style.hoverFillFor(root.foreground, Color.accent)
+            color: Style.hoverFillFor(root.foreground, Commons.Color.accent)
             borderSpec: Border.flat(root.dim, 1)
             radius: Style.cornerRadius
 
@@ -495,8 +495,8 @@ Panel {
               visible: root.payloadReady
               width: parent.width
               implicitHeight: payloadRow.implicitHeight + Style.space(14)
-              color: Style.selectedFillFor(root.foreground, Color.accent)
-              borderSpec: Border.controlSpec("normal", root.foreground, Color.accent)
+              color: Style.selectedFillFor(root.foreground, Commons.Color.accent)
+              borderSpec: Border.controlSpec("normal", root.foreground, Commons.Color.accent)
               radius: Style.cornerRadius
 
               RowLayout {
@@ -682,8 +682,8 @@ Panel {
 
     foreground: root.foreground
     current: active
-    fill: Style.hoverFillFor(root.foreground, Color.accent)
-    currentFill: Style.selectedFillFor(root.foreground, Color.accent)
+    fill: Style.hoverFillFor(root.foreground, Commons.Color.accent)
+    currentFill: Style.selectedFillFor(root.foreground, Commons.Color.accent)
     implicitHeight: Style.space(34)
 
     RowLayout {
@@ -713,7 +713,7 @@ Panel {
 
       Text {
         text: pill.statusText
-        color: pill.scanning ? Color.accent : (pill.active ? root.foreground : root.dim)
+        color: pill.scanning ? Commons.Color.accent : (pill.active ? root.foreground : root.dim)
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
         textFormat: Text.PlainText
@@ -738,8 +738,8 @@ Panel {
     implicitWidth: chipText.implicitWidth + Style.space(12)
     implicitHeight: Style.space(22)
     radius: Style.cornerRadius
-    color: active ? Style.selectedFillFor(root.foreground, Color.accent) : "transparent"
-    borderSpec: active ? Border.controlSpec("normal", root.foreground, Color.accent) : Border.flat(root.dim, 1)
+    color: active ? Style.selectedFillFor(root.foreground, Commons.Color.accent) : "transparent"
+    borderSpec: active ? Border.controlSpec("normal", root.foreground, Commons.Color.accent) : Border.flat(root.dim, 1)
 
     Text {
       id: chipText
@@ -770,8 +770,8 @@ Panel {
 
     foreground: root.foreground
     current: selected
-    fill: Style.hoverFillFor(root.foreground, Color.accent)
-    currentFill: Style.selectedFillFor(root.foreground, Color.accent)
+    fill: Style.hoverFillFor(root.foreground, Commons.Color.accent)
+    currentFill: Style.selectedFillFor(root.foreground, Commons.Color.accent)
     implicitHeight: Style.space(58)
 
     Row {
@@ -817,9 +817,9 @@ Panel {
 
     implicitHeight: Style.space(34)
     color: filled
-      ? (mouse.containsMouse ? Style.focusFillFor(foreground, Color.accent) : Style.selectedFillFor(foreground, Color.accent))
-      : (mouse.containsMouse ? Style.hoverFillFor(foreground, Color.accent) : "transparent")
-    borderSpec: Border.controlSpec(mouse.containsMouse ? "hover-cursor" : "normal", foreground, Color.accent)
+      ? (mouse.containsMouse ? Style.focusFillFor(foreground, Commons.Color.accent) : Style.selectedFillFor(foreground, Commons.Color.accent))
+      : (mouse.containsMouse ? Style.hoverFillFor(foreground, Commons.Color.accent) : "transparent")
+    borderSpec: Border.controlSpec(mouse.containsMouse ? "hover-cursor" : "normal", foreground, Commons.Color.accent)
     radius: Style.cornerRadius
     opacity: enabled ? 1.0 : 0.45
 
@@ -857,7 +857,7 @@ Panel {
     }
 
     foreground: root.foreground
-    fill: Style.hoverFillFor(root.foreground, Color.accent)
+    fill: Style.hoverFillFor(root.foreground, Commons.Color.accent)
     implicitHeight: Style.space(54)
 
     RowLayout {
@@ -913,9 +913,9 @@ Panel {
       BorderSurface {
         implicitWidth: sendLabel.implicitWidth + Style.space(16)
         implicitHeight: Style.space(28)
-        color: root.payloadReady ? Style.selectedFillFor(root.foreground, Color.accent) : "transparent"
+        color: root.payloadReady ? Style.selectedFillFor(root.foreground, Commons.Color.accent) : "transparent"
         borderSpec: root.payloadReady
-          ? Border.controlSpec("normal", root.foreground, Color.accent)
+          ? Border.controlSpec("normal", root.foreground, Commons.Color.accent)
           : Border.flat(root.dim, 1)
         radius: Style.cornerRadius
 
